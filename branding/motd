@@ -1,0 +1,10 @@
+
+  Welcome to NijiOS.  Practice loop:
+    contest new abc400      create task folders a-g
+    cd abc400/a
+    contest fetch           samples + statement
+    contest show            read the problem
+    contest test            compile and judge
+    contest tmux            editor | statement | test panes
+
+
