@@ -6,6 +6,7 @@ Never overwrites your main.cpp (INV-3). Works offline after `fetch` (INV-4).
 """
 import argparse
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -16,7 +17,7 @@ import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
 
-VERSION = "0.1"
+VERSION = "0.2"
 TASKS = "abcdefg"
 BASE_URL = os.environ.get("CONTEST_BASE_URL", "https://atcoder.jp")  # override only for testing
 CXXFLAGS = ["-std=gnu++20", "-O2", "-Wall"]
@@ -147,6 +148,99 @@ class SampleParser(HTMLParser):
             self.buf.append(data)
 
 
+TEX = [
+    (r"\leq", "≤"), (r"\le", "≤"), (r"\geq", "≥"), (r"\ge", "≥"), (r"\neq", "≠"),
+    (r"\times", "×"), (r"\cdots", "…"), (r"\ldots", "…"), (r"\dots", "…"), (r"\vdots", "⋮"),
+    (r"\lbrace", "{"), (r"\rbrace", "}"), (r"\{", "{"), (r"\}", "}"), (r"\mathrm", ""),
+    (r"\lfloor", "⌊"), (r"\rfloor", "⌋"), (r"\lceil", "⌈"), (r"\rceil", "⌉"),
+    (r"\sum", "Σ"), (r"\max", "max"), (r"\min", "min"), (r"\bmod", "mod"), (r"\mod", "mod"),
+    (r"\,", " "), (r"\ ", " "), (r"\quad", "  "), ("~", " "),
+]
+
+
+def tex_to_text(tex):
+    """Turn the small TeX used in AtCoder <var> tags into readable plain text."""
+    for old, new in TEX:
+        tex = tex.replace(old, new)
+    tex = re.sub(r"\\(?:text|textrm|texttt|mathbf|mathit)\{([^}]*)\}", r"\1", tex)
+    return tex.replace("{", "").replace("}", "")
+
+
+class StatementParser(HTMLParser):
+    """Plain-text version of the English statement (falls back to the whole page body)."""
+
+    BLOCK_END = {"p": "\n\n", "pre": "\n", "ul": "\n", "ol": "\n", "section": "\n", "div": "\n"}
+
+    def __init__(self):
+        super().__init__()
+        self.en_depth = 0       # >0 inside <span class="lang-en">
+        self.skip_depth = 0     # >0 inside "Copy" buttons
+        self.in_pre = self.in_var = False
+        self.parts = []
+        self.all_parts = []     # fallback when the page has no English section
+
+    def _emit(self, text):
+        (self.parts if self.en_depth else self.all_parts).append(text)
+
+    def handle_starttag(self, tag, attrs):
+        cls = (dict(attrs).get("class") or "").split()
+        if tag == "span":
+            if self.skip_depth:
+                self.skip_depth += 1
+            elif "btn" in cls or "btn-copy" in cls:
+                self.skip_depth = 1
+            if self.en_depth:
+                self.en_depth += 1
+            elif "lang-en" in cls:
+                self.en_depth = 1
+            return
+        if tag == "h3":
+            self._emit("\n\n== ")
+        elif tag == "li":
+            self._emit("\n  - ")
+        elif tag == "br":
+            self._emit("\n")
+        elif tag == "pre":
+            self.in_pre = True
+            self._emit("\n")
+        elif tag == "var":
+            self.in_var = True
+
+    def handle_endtag(self, tag):
+        if tag == "span":
+            if self.skip_depth:
+                self.skip_depth -= 1
+            if self.en_depth:
+                self.en_depth -= 1
+            return
+        if tag == "h3":
+            self._emit(" ==\n")
+        elif tag == "pre":
+            self.in_pre = False
+        elif tag == "var":
+            self.in_var = False
+        if tag in self.BLOCK_END:
+            self._emit(self.BLOCK_END[tag])
+
+    def handle_data(self, data):
+        if self.skip_depth:
+            return
+        if self.in_var:
+            self._emit(tex_to_text(data))
+        elif self.in_pre:
+            self._emit(data.replace("\r\n", "\n"))
+        else:
+            text = re.sub(r"\s+", " ", data)
+            if text.strip():
+                self._emit(text)
+
+    def text(self):
+        raw = "".join(self.parts or self.all_parts)
+        raw = "\n".join(line.rstrip() for line in raw.splitlines())
+        raw = re.sub(r" +==$", " ==", raw, flags=re.M)
+        return re.sub(r"\n{3,}", "\n\n", raw).strip() + "\n"
+
+
 def resolve_fetch_target(contest_id, task):
     """Work out contest id, task letter and destination folder.
 
@@ -193,10 +287,19 @@ def cmd_fetch(args):
         return 1  # E01-REQ-07: nothing written, old samples untouched
 
     folder.mkdir(parents=True, exist_ok=True)
+    statement = StatementParser()
+    statement.feed(html)
+    tl = re.search(r"Time Limit:\s*([\d.]+)\s*sec", html)
+    header = f"{contest_id} {task.upper()}   {url}\n"
+    if tl:
+        header += f"Time Limit: {tl.group(1)} sec\n"
+        (folder / ".tl").write_text(tl.group(1) + "\n")
+    (folder / "statement.txt").write_text(header + "\n" + statement.text())
     for i, (inp, out) in enumerate(pairs, 1):
         (folder / f"in{i}.txt").write_text(inp)
         (folder / f"out{i}.txt").write_text(out)
-    print(f"saved {len(pairs)} sample(s) to {folder}")
+    print(f"saved {len(pairs)} sample(s) and statement.txt to {folder}"
+          + (f" (time limit {tl.group(1)} s)" if tl else ""))
     return 0
 
 
@@ -244,6 +347,11 @@ def cmd_test(args):
     binary = compile_solution(folder)
     if binary is None:
         return 1
+    if args.tl is None:
+        try:
+            args.tl = float((folder / ".tl").read_text())
+        except (OSError, ValueError):
+            args.tl = 2.0
 
     passed = 0
     for n in nums:
@@ -279,6 +387,17 @@ def cmd_test(args):
     summary = f"{passed}/{len(nums)} passed"
     print(color(summary, "32" if passed == len(nums) else "31"))
     return 0 if passed == len(nums) else 1  # E01-REQ-12
+
+
+def cmd_show(args):
+    path = task_dir(args.task) / "statement.txt"
+    if not path.is_file():
+        err(f"{path} not found (run `contest fetch` first)")
+        return 1
+    if sys.stdout.isatty() and shutil.which("less"):
+        return subprocess.run(["less", "-R", str(path)]).returncode
+    print(path.read_text(), end="")
+    return 0
 
 
 # ---------- story 4: add, tmux ----------
@@ -317,8 +436,10 @@ def cmd_tmux(args):
         d = str(folder)
         subprocess.run(["tmux", "new-session", "-d", "-s", session, "-c", d, f"{editor} main.cpp"], check=True)
         subprocess.run(["tmux", "split-window", "-h", "-t", session, "-c", d], check=True)
-        subprocess.run(["tmux", "send-keys", "-t", session, "contest test", ""], check=True)  # typed, not run
+        if (folder / "statement.txt").is_file():
+            subprocess.run(["tmux", "send-keys", "-t", session, "contest show", "Enter"], check=True)
         subprocess.run(["tmux", "split-window", "-v", "-t", session, "-c", d], check=True)
+        subprocess.run(["tmux", "send-keys", "-t", session, "contest test", ""], check=True)  # typed, not run
         subprocess.run(["tmux", "select-pane", "-t", f"{session}:0.0"], check=True)
     action = "switch-client" if os.environ.get("TMUX") else "attach-session"
     os.execvp("tmux", ["tmux", action, "-t", session])
@@ -372,14 +493,19 @@ def build_parser():
     p.add_argument("contest_id", help="e.g. abc400")
     p.set_defaults(func=cmd_new)
 
-    p = sub.add_parser("fetch", help="download sample cases (no args: use current folder names)")
+    p = sub.add_parser("fetch", help="download samples and the statement (no args: use current folder names)")
     p.add_argument("contest_id", nargs="?", help="e.g. abc400")
     p.add_argument("task", nargs="?", help="e.g. a")
     p.set_defaults(func=cmd_fetch)
 
+    p = sub.add_parser("show", help="read the problem statement saved by fetch")
+    p.add_argument("task", nargs="?", help="task folder (default: current folder)")
+    p.set_defaults(func=cmd_show)
+
     p = sub.add_parser("test", help="compile main.cpp and judge all cases")
     p.add_argument("task", nargs="?", help="task folder (default: current folder)")
-    p.add_argument("--tl", type=float, default=2.0, help="time limit in seconds (default 2)")
+    p.add_argument("--tl", type=float, default=None,
+                   help="time limit in seconds (default: from the task page, else 2)")
     p.set_defaults(func=cmd_test)
 
     p = sub.add_parser("add", help="add your own test case")
