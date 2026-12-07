@@ -1,0 +1,27 @@
+// NijiOS fastfetch config (~/.config/fastfetch/config.jsonc)
+{
+    "logo": {
+        "type": "file",
+        "source": "/usr/share/nijios/logo.txt",
+        "color": { "1": "red", "2": "yellow", "3": "green", "4": "cyan", "5": "blue", "6": "magenta" }
+    },
+    "display": { "separator": "  " },
+    "modules": [
+        "title",
+        "separator",
+        { "type": "os", "key": "OS" },
+        { "type": "kernel", "key": "Kernel" },
+        { "type": "uptime", "key": "Uptime" },
+        { "type": "shell", "key": "Shell" },
+        { "type": "cpu", "key": "CPU" },
+        { "type": "memory", "key": "Memory" },
+        { "type": "disk", "key": "Disk" },
+        { "type": "localip", "key": "IP" },
+        { "type": "command", "key": "Compiler", "text": "g++ --version | head -1" },
+        { "type": "command", "key": "contest", "text": "contest --version" },
+        { "type": "command", "key": "Rank", "text": "echo ${NIJI_RANK:-gray}" },
+        "break",
+        "colors"
+    ]
+}
+
