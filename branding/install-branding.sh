@@ -16,6 +16,11 @@ echo "== 2. fastfetch logo + config"
 install -vDm644 logo.txt /usr/share/nijios/logo.txt
 install -vDm644 fastfetch-config.jsonc /etc/skel/.config/fastfetch/config.jsonc
 install -vDm644 fastfetch-config.jsonc /root/.config/fastfetch/config.jsonc
+# /etc/skel only applies to new users, so update coder too if it already exists
+if id coder >/dev/null 2>&1; then
+  install -d -o coder -g coder /home/coder/.config /home/coder/.config/fastfetch
+  install -vm644 -o coder -g coder fastfetch-config.jsonc /home/coder/.config/fastfetch/config.jsonc
+fi
 
 echo "== 3. login banner + message of the day"
 [ -f /etc/issue.bak-nijios ] || { [ -f /etc/issue ] && cp -v /etc/issue /etc/issue.bak-nijios || true; }

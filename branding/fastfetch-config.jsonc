@@ -1,9 +1,9 @@
 // NijiOS fastfetch config (~/.config/fastfetch/config.jsonc)
 {
     "logo": {
-        "type": "file",
-        "source": "/usr/share/nijios/logo.txt",
-        "color": { "1": "red", "2": "yellow", "3": "green", "4": "cyan", "5": "blue", "6": "magenta" }
+        // "file-raw" because logo.txt already has the rank colors in it
+        "type": "file-raw",
+        "source": "/usr/share/nijios/logo.txt"
     },
     "display": { "separator": "  " },
     "modules": [
