@@ -17,10 +17,10 @@ import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
 
-VERSION = "0.2"
+VERSION = "0.2.1"
 TASKS = "abcdefg"
 BASE_URL = os.environ.get("CONTEST_BASE_URL", "https://atcoder.jp")  # override only for testing
-CXXFLAGS = ["-std=gnu++20", "-O2", "-Wall"]
+CXXFLAGS = ["-std=gnu++23", "-O2", "-Wall"]
 USE_COLOR = sys.stdout.isatty()
 
 
@@ -434,13 +434,16 @@ def cmd_tmux(args):
     if not exists:
         editor = os.environ.get("EDITOR", "vim")
         d = str(folder)
-        subprocess.run(["tmux", "new-session", "-d", "-s", session, "-c", d, f"{editor} main.cpp"], check=True)
+        # remember the editor pane by id: pane numbers depend on base-index in tmux.conf
+        editor_pane = subprocess.run(
+            ["tmux", "new-session", "-d", "-P", "-F", "#{pane_id}", "-s", session, "-c", d, f"{editor} main.cpp"],
+            check=True, capture_output=True, text=True).stdout.strip()
         subprocess.run(["tmux", "split-window", "-h", "-t", session, "-c", d], check=True)
         if (folder / "statement.txt").is_file():
             subprocess.run(["tmux", "send-keys", "-t", session, "contest show", "Enter"], check=True)
         subprocess.run(["tmux", "split-window", "-v", "-t", session, "-c", d], check=True)
         subprocess.run(["tmux", "send-keys", "-t", session, "contest test", ""], check=True)  # typed, not run
-        subprocess.run(["tmux", "select-pane", "-t", f"{session}:0.0"], check=True)
+        subprocess.run(["tmux", "select-pane", "-t", editor_pane], check=True)
     action = "switch-client" if os.environ.get("TMUX") else "attach-session"
     os.execvp("tmux", ["tmux", action, "-t", session])
 
